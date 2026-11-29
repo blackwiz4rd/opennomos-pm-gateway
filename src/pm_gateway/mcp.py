@@ -294,48 +294,67 @@ def _annotation_for_parameter(parameter: dict[str, Any]) -> Any:
     return str
 
 
+async def _run_operation(
+    arguments: dict[str, Any], spec: OperationSpec, gateway: PMGateway
+) -> str:
+    """Execute one tool call and serialize its result for the MCP transport."""
+    try:
+        result = await _execute(spec, arguments, gateway)
+    except HTTPException as exc:
+        return _error_text(exc)
+    return json.dumps(_plain(result), default=str)
+
+
 def _build_handler(spec: OperationSpec, gateway: PMGateway) -> Any:
-    """Build a typed async handler with an explicit signature for MCP discovery."""
-    # Real signatures matter: MCP SDK derives tool schemas via inspect/func_metadata.
-    namespace: dict[str, Any] = {
-        "_execute": _execute,
-        "_plain": _plain,
-        "_error_text": _error_text,
-        "_spec": spec,
-        "_gateway": gateway,
-        "str": str,
-        "Any": Any,
-        "HTTPException": HTTPException,
-    }
-    lines = ["async def handler("]
-    lines.append("    provider: str,")
-    lines.append("    credential: str,")
+    """Build a typed async handler with an explicit signature for MCP discovery.
+
+    The MCP SDK derives tool schemas with ``inspect.signature``, so the handler
+    must advertise a real, typed signature. Rather than generating source code
+    and calling ``exec``, we build a single ordinary coroutine and attach an
+    ``inspect.Signature`` describing the arguments. ``inspect.signature`` honours
+    ``__signature__``, and the SDK validates arguments against it and passes
+    every parameter (including omitted optionals as ``None``) as keyword
+    arguments, which the ``**arguments`` coroutine captures directly.
+    """
+
+    async def handler(**arguments: Any) -> str:
+        return await _run_operation(arguments, spec, gateway)
+
     # Required first, then optional, so Python's signature rules are respected
     # (generated base APIs list some required params after optional-looking ones).
     required_params = [p for p in spec.parameters if p["name"] in spec.required]
     optional_params = [p for p in spec.parameters if p["name"] not in spec.required]
+    parameters: list[inspect.Parameter] = [
+        inspect.Parameter("provider", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=str),
+        inspect.Parameter("credential", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=str),
+    ]
     for parameter in required_params + optional_params:
         name = parameter["name"]
         annotation = _annotation_for_parameter(parameter)
-        annotation_name = f"_ann_{name}"
-        namespace[annotation_name] = annotation
         if name in spec.required:
-            lines.append(f"    {name}: {annotation_name},")
+            parameters.append(
+                inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=annotation)
+            )
         else:
-            namespace[f"_default_{name}"] = None
-            lines.append(f"    {name}: {annotation_name} | None = _default_{name},")
-    lines.append("    base_url: str | None = None,")
-    lines.append("    mode: str | None = None,")
-    lines.append(") -> str:")
-    lines.append("    arguments = locals()")
-    lines.append("    try:")
-    lines.append("        result = await _execute(_spec, arguments, _gateway)")
-    lines.append("    except HTTPException as exc:")
-    lines.append("        return _error_text(exc)")
-    lines.append("    return json.dumps(_plain(result), default=str)")
-    namespace["json"] = json
-    exec("\n".join(lines), namespace)
-    handler = namespace["handler"]
+            parameters.append(
+                inspect.Parameter(
+                    name,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    default=None,
+                    annotation=annotation | None,
+                )
+            )
+    parameters.extend(
+        [
+            inspect.Parameter(
+                "base_url", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None, annotation=str | None
+            ),
+            inspect.Parameter(
+                "mode", inspect.Parameter.POSITIONAL_OR_KEYWORD, default=None, annotation=str | None
+            ),
+        ]
+    )
+    handler.__signature__ = inspect.Signature(parameters, return_annotation=str)  # type: ignore[attr-defined]
     handler.__name__ = f"pm_{spec.tool_name}"
     handler.__doc__ = spec.description
     return handler
