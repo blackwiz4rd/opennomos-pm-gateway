@@ -51,6 +51,10 @@ dependencies = [
 server = [
     "uvicorn[standard]>=0.30.0,<1.0.0",
 ]
+mcp = [
+    "mcp>=2.0.0,<3.0.0",
+    "anyio>=4.0.0",
+]
 dev = [
     "build>=1.2.0",
     "httpx>=0.28.0",
@@ -64,6 +68,7 @@ dev = [
 [project.scripts]
 pm-gateway = "pm_gateway.__main__:main"
 pm-gateway-conformance = "pm_gateway.conformance:main"
+pm-gateway-mcp = "pm_gateway.mcp:main"
 
 [project.urls]
 Homepage = "https://github.com/blackwiz4rd/opennomos-pm-gateway"
