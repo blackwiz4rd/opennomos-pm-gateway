@@ -197,10 +197,15 @@ class JiraHttpProvider:
             raise ValueError("A target Jira status is required.")
         states = await self.list_states(workspace_slug, project_id)
         needle = str(target).strip().casefold()
-        match = next((s for s in states if needle in {str(s["id"]).casefold(), s["name"].casefold()}), None)
-        if match is None:
-            # try transitions
-            pass
+        match = next((s for s in states if needle in {str(s["id"]).casefold(), str(s["name"]).casefold()}), None)
+        # A caller may pass a global Jira *status* id (e.g. "3", as returned by
+        # list_states and stored in column state mappings). Issue transitions
+        # expose their target under `to`, whose id is per-workflow and often
+        # differs from that global status id. Resolve the status name as an
+        # additional needle so a status id can be matched against `to.name`.
+        needles = {needle}
+        if match is not None:
+            needles.add(str(match["name"]).casefold())
         _, _, issues_api, _ = await self._ensure()
         # find transition
         try:
@@ -214,7 +219,13 @@ class JiraHttpProvider:
         for t in (trans_list or []):
             raw = _as_dict(t)
             to_raw = _as_dict(raw.get("to"))
-            if needle in {str(raw.get("id", "")).casefold(), str(raw.get("name", "")).casefold(), str(to_raw.get("id", "")).casefold(), str(to_raw.get("name", "")).casefold()}:
+            candidates = {
+                str(raw.get("id", "")).casefold(),
+                str(raw.get("name", "")).casefold(),
+                str(to_raw.get("id", "")).casefold(),
+                str(to_raw.get("name", "")).casefold(),
+            }
+            if needles & candidates:
                 transition_id = raw.get("id")
                 break
         if transition_id is None:

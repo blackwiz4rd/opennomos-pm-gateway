@@ -703,16 +703,45 @@ class JiraProvider:
         work_item_id = _validate_issue_id(work_item_id)
         target = (data or {}).get("state")
         if target:
-            await asyncio.to_thread(self._transition, client, work_item_id, str(target))
+            # A global Jira *status* id (e.g. "3") is what column mappings
+            # store. Issue transitions carry a per-workflow `to` object whose
+            # id often differs, so also resolve the status name for matching.
+            status_names: set[str] = set()
+            try:
+                states = await self.list_states(workspace_slug, project_id)
+                match = next(
+                    (
+                        s for s in states
+                        if str(target).casefold()
+                        in {str(s.get("id", "")).casefold(), str(s.get("name", "")).casefold()}
+                    ),
+                    None,
+                )
+                if match is not None:
+                    status_names.add(str(match["name"]).casefold())
+            except Exception:
+                pass
+            await asyncio.to_thread(
+                self._transition, client, work_item_id, str(target), status_names
+            )
         issue = await asyncio.to_thread(client.issue, work_item_id, expand="renderedFields")
         return self._issue_to_dict(issue)
 
     @staticmethod
-    def _transition(client: JIRA, issue_key: str, target: str) -> None:
+    def _transition(
+        client: JIRA, issue_key: str, target: str, status_names: set[str] | None = None
+    ) -> None:
+        needles = {target.casefold()} | (status_names or set())
         transitions = client.transitions(issue_key)
         for t in transitions:
             to = t.get("to") or {}
-            if target in (t.get("id"), t.get("name"), to.get("id"), to.get("name")):
+            candidates = {
+                str(t.get("id", "")).casefold(),
+                str(t.get("name", "")).casefold(),
+                str(to.get("id", "")).casefold(),
+                str(to.get("name", "")).casefold(),
+            }
+            if needles & candidates:
                 client.transition_issue(issue_key, t["id"])
                 return
         raise RuntimeError(f"No transition found on {issue_key} to status '{target}'.")
