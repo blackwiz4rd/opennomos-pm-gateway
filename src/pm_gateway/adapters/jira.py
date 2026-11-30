@@ -721,6 +721,23 @@ class JiraProvider:
                     status_names.add(str(match["name"]).casefold())
             except Exception:
                 pass
+            needles = {str(target).casefold()} | status_names
+            # Already in the target state: Jira offers no transition to it, so
+            # treat this as a no-op instead of raising (e.g. after a restart of
+            # a run whose state had already been set).
+            try:
+                current = await asyncio.to_thread(
+                    client.issue, work_item_id, expand="renderedFields"
+                )
+                current_dict = JiraProvider._issue_to_dict(current)
+                current_id = str(current_dict.get("state_id") or "").casefold()
+                current_name = str(current_dict.get("state") or "").casefold()
+                if (current_id and current_id in needles) or (
+                    current_name and current_name in needles
+                ):
+                    return current_dict
+            except Exception:
+                pass
             await asyncio.to_thread(
                 self._transition, client, work_item_id, str(target), status_names
             )

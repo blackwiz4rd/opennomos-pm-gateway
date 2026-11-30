@@ -207,6 +207,18 @@ class JiraHttpProvider:
         if match is not None:
             needles.add(str(match["name"]).casefold())
         _, _, issues_api, _ = await self._ensure()
+        # If the issue is already in the target state there is no outgoing
+        # transition to it, and Jira's transitions endpoint will not contain a
+        # matching entry. Treat that as a successful no-op rather than an error
+        # (common after a failed run is restarted and the state was already set).
+        try:
+            current = await self.get_work_item(workspace_slug, project_id, work_item_id)
+            current_id = str(current.get("state_id") or "").casefold()
+            current_name = str(current.get("state") or "").casefold()
+            if (current_id and current_id in needles) or (current_name and current_name in needles):
+                return current
+        except Exception:
+            logger.debug("Could not read current Jira status for %s", work_item_id, exc_info=True)
         # find transition
         try:
             transitions = await issues_api.get_transitions(issue_id_or_key=work_item_id)
@@ -229,6 +241,14 @@ class JiraHttpProvider:
                 transition_id = raw.get("id")
                 break
         if transition_id is None:
+            available = [
+                f"{_as_dict(t).get('id')}:{_as_dict(t).get('name')}"
+                for t in (trans_list or [])
+            ]
+            logger.warning(
+                "No Jira transition to %s (needles=%s) for %s; available=%s",
+                target, sorted(needles), work_item_id, available,
+            )
             raise ValueError(f"No Jira transition matches '{target}' for issue {work_item_id}.")
         try:
             await issues_api.do_transition(issue_id_or_key=work_item_id, issue_update_details=IssueUpdateDetails(transition={"id": str(transition_id)}))
