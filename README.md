@@ -739,6 +739,8 @@ as a trusted backend component, not as an authorization boundary.
 | `PM_GATEWAY_ALLOWED_PROVIDER_HOSTS` | empty | Comma-separated host allowlist; supports `*.example.com`. Required for any host not covered by the built-in Jira Cloud, Plane Cloud, Microsoft Graph, monday.com, and Asana defaults. |
 | `PM_GATEWAY_ALLOW_INSECURE_HTTP` | off | Allow `http://` provider URLs. Use only for local development. |
 | `PM_GATEWAY_PROVIDER_TIMEOUT_SECONDS` | `30` | Timeout for provider HTTP requests. |
+| `PM_GATEWAY_PROVIDER_ATTEMPTS` | `3` | Attempts for idempotent provider reads when a transient network error occurs (DNS hiccup, connect timeout). Set to `1` to disable retries. |
+| `PM_GATEWAY_PROVIDER_RETRY_BACKOFF_SECONDS` | `0.5` | Base delay between retry attempts; it doubles on each retry. |
 | `PM_GATEWAY_MONDAY_MAX_ITEMS` | `10000` | Maximum items fetched from one monday.com board listing (`0` disables the cap). |
 | `PM_GATEWAY_MONDAY_API_VERSION` | unset | Optional `API-Version` header sent to monday.com; the API default is used when unset. |
 | `PM_GATEWAY_ASANA_MAX_ITEMS` | `10000` | Maximum items fetched from one Asana listing (`0` disables the cap). |

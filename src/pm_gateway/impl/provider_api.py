@@ -7,6 +7,7 @@ import logging
 from datetime import UTC
 from typing import Any
 
+import httpx
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
@@ -226,6 +227,59 @@ def _unsupported(operation: str) -> None:
     )
 
 
+def _is_network_error(exc: BaseException) -> bool:
+    """Return whether connectivity failed anywhere in the exception chain.
+
+    A DNS hiccup ("Temporary failure in name resolution") surfaces from httpx as
+    ``ConnectError`` wrapped by the provider adapter, so both the marker the
+    adapter sets and the underlying transport exception are checked.
+    """
+    if getattr(exc, "retryable", False):
+        return True
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, httpx.TransportError):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+def _raise_provider_error(exc: Exception, provider: str, operation: str) -> None:
+    """Map an upstream failure to an HTTP error without leaking its body."""
+    # Never log upstream exception text: client libraries can include request
+    # details, and this service receives credentials in request headers.
+    logger.error(
+        "[pm-gateway] Provider %s failed during %s (%s)",
+        provider,
+        operation,
+        type(exc).__name__,
+    )
+    status_code = getattr(exc, "status_code", None)
+    if status_code is None:
+        status_code = getattr(getattr(exc, "response", None), "status_code", None)
+    if status_code == 429:
+        raise HTTPException(
+            status_code=429, detail="The PM provider rate limit was reached."
+        ) from exc
+    if status_code == 404:
+        raise HTTPException(
+            status_code=404, detail="The requested provider resource was not found."
+        ) from exc
+    if _is_network_error(exc):
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "The PM provider is unreachable. Check network connectivity and "
+                "the provider base URL."
+            ),
+        ) from exc
+    raise HTTPException(
+        status_code=502, detail="The PM provider request failed."
+    ) from exc
+
+
 async def _run(operation: str, args: tuple, kwargs: dict):
     base = _OPERATION_BASES[operation]
     params = _arguments(base, operation, args, kwargs)
@@ -242,17 +296,7 @@ async def _run(operation: str, args: tuple, kwargs: dict):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        # Never log upstream exception text: client libraries can include request
-        # details, and this service receives credentials in request headers.
-        logger.error("[pm-gateway] Provider %s failed during %s (%s)", provider, operation, type(exc).__name__)
-        status_code = getattr(exc, "status_code", None)
-        if status_code is None:
-            status_code = getattr(getattr(exc, "response", None), "status_code", None)
-        if status_code == 429:
-            raise HTTPException(status_code=429, detail="The PM provider rate limit was reached.") from exc
-        if status_code == 404:
-            raise HTTPException(status_code=404, detail="The requested provider resource was not found.") from exc
-        raise HTTPException(status_code=502, detail="The PM provider request failed.") from exc
+        _raise_provider_error(exc, provider, operation)
 
 
 def _as_datetime(value: Any) -> str | None:
@@ -713,15 +757,7 @@ class PMGateway:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:
-            logger.error("[pm-gateway] Provider %s failed during %s (%s)", provider, operation, type(exc).__name__)
-            status_code = getattr(exc, "status_code", None)
-            if status_code is None:
-                status_code = getattr(getattr(exc, "response", None), "status_code", None)
-            if status_code == 429:
-                raise HTTPException(status_code=429, detail="The PM provider rate limit was reached.") from exc
-            if status_code == 404:
-                raise HTTPException(status_code=404, detail="The requested provider resource was not found.") from exc
-            raise HTTPException(status_code=502, detail="The PM provider request failed.") from exc
+            _raise_provider_error(exc, provider, operation)
         if isinstance(result, _Proxied):
             return result.payload
         return result

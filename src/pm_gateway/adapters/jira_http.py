@@ -26,6 +26,7 @@ from pm_gateway.generated.providers.jira.configuration import Configuration
 from pm_gateway.generated.providers.jira.models.issue_update_details import (
     IssueUpdateDetails,
 )
+from pm_gateway.security import provider_timeout_seconds
 
 logger = logging.getLogger("pm_gateway.adapters.jira_http")
 
@@ -38,6 +39,39 @@ def _env_int(name: str, default: int) -> int:
         return int(raw)
     except (TypeError, ValueError):
         return default
+
+
+# Transient DNS/connect failures ("Temporary failure in name resolution",
+# connection resets, timeouts) are common on flaky networks. Reads are retried a
+# few times with a short exponential backoff before they surface as errors, so a
+# brief resolver hiccup does not fail the whole work-item listing.
+_DEFAULT_PROVIDER_ATTEMPTS = 3
+_RETRY_BACKOFF_SECONDS = 0.5
+_TRANSIENT_ERRORS = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.ReadTimeout,
+    httpx.WriteTimeout,
+    httpx.PoolTimeout,
+    httpx.ReadError,
+    httpx.WriteError,
+    httpx.RemoteProtocolError,
+)
+
+
+def _provider_attempts() -> int:
+    return max(
+        1, _env_int("PM_GATEWAY_PROVIDER_ATTEMPTS", _DEFAULT_PROVIDER_ATTEMPTS)
+    )
+
+
+def _parse_backoff() -> float:
+    raw = os.getenv("PM_GATEWAY_PROVIDER_RETRY_BACKOFF_SECONDS", "")
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return _RETRY_BACKOFF_SECONDS
+    return value if value >= 0 else _RETRY_BACKOFF_SECONDS
 
 
 def _as_dict(value: Any) -> dict[str, Any]:
@@ -57,10 +91,18 @@ def _to_obj(value: Any) -> Any:
 
 
 class JiraHttpAPIError(RuntimeError):
-    def __init__(self, message: str, *, status_code: int | None = None, code: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        code: str | None = None,
+        retryable: bool = False,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
+        self.retryable = retryable
 
 
 class JiraHttpProvider:
@@ -126,6 +168,36 @@ class JiraHttpProvider:
                 value = value.replace(secret, "[redacted]")
         return value[:500]
 
+    async def _call_with_retry(self, operation: str, call, *, retry: bool = True):
+        """Run a provider call, retrying transient network failures.
+
+        Only idempotent reads should pass ``retry=True``. Writes run once so a
+        retried request cannot duplicate a mutation.
+        """
+        attempts = _provider_attempts() if retry else 1
+        backoff = _parse_backoff()
+        for attempt in range(1, attempts + 1):
+            try:
+                return await call()
+            except _TRANSIENT_ERRORS as exc:
+                if attempt >= attempts:
+                    raise JiraHttpAPIError(
+                        self._sanitize(f"{operation} failed: {exc}"),
+                        code="connection_error",
+                        retryable=True,
+                    ) from exc
+                delay = backoff * (2 ** (attempt - 1))
+                logger.warning(
+                    "Jira %s transient network error (attempt %d/%d), retrying in %.2fs: %s",
+                    operation,
+                    attempt,
+                    attempts,
+                    delay,
+                    self._sanitize(str(exc)),
+                )
+                await asyncio.sleep(delay)
+        raise AssertionError("unreachable")  # pragma: no cover
+
     async def validate_slug(self, slug: str) -> dict | None:
         try:
             projects = await self.list_projects(slug)
@@ -136,7 +208,14 @@ class JiraHttpProvider:
     async def list_projects(self, workspace_slug: str) -> list[dict]:
         projects_api, *_ = await self._ensure()
         try:
-            page = await projects_api.search_projects(max_results=50)
+            page = await self._call_with_retry(
+                "list_projects",
+                lambda: projects_api.search_projects(
+                    max_results=50, _request_timeout=provider_timeout_seconds()
+                ),
+            )
+        except JiraHttpAPIError:
+            raise
         except Exception as exc:
             raise JiraHttpAPIError(self._sanitize(str(exc)), status_code=getattr(exc, "status", None)) from exc
         values = getattr(page, "values", None) or []
@@ -151,7 +230,18 @@ class JiraHttpProvider:
         _, search_api, *_ = await self._ensure()
         jql = f'project = "{project_id}" ORDER BY updated DESC'
         try:
-            result = await search_api.search_and_reconsile_issues_using_jql(jql=jql, max_results=100, fields=["*all"], expand="renderedFields")
+            result = await self._call_with_retry(
+                "list_work_items",
+                lambda: search_api.search_and_reconsile_issues_using_jql(
+                    jql=jql,
+                    max_results=100,
+                    fields=["*all"],
+                    expand="renderedFields",
+                    _request_timeout=provider_timeout_seconds(),
+                ),
+            )
+        except JiraHttpAPIError:
+            raise
         except Exception as exc:
             raise JiraHttpAPIError(self._sanitize(str(exc)), status_code=getattr(exc, "status", None)) from exc
         issues = getattr(result, "issues", None) or []
@@ -167,7 +257,17 @@ class JiraHttpProvider:
     async def get_work_item(self, workspace_slug: str, project_id: str, work_item_id: str) -> dict:
         _, _, issues_api, _ = await self._ensure()
         try:
-            issue = await issues_api.get_issue(issue_id_or_key=work_item_id, fields=["*all"], expand="renderedFields")
+            issue = await self._call_with_retry(
+                "get_work_item",
+                lambda: issues_api.get_issue(
+                    issue_id_or_key=work_item_id,
+                    fields=["*all"],
+                    expand="renderedFields",
+                    _request_timeout=provider_timeout_seconds(),
+                ),
+            )
+        except JiraHttpAPIError:
+            raise
         except Exception as exc:
             raise JiraHttpAPIError(self._sanitize(str(exc)), status_code=getattr(exc, "status", None)) from exc
         raw = _as_dict(issue)
@@ -181,7 +281,14 @@ class JiraHttpProvider:
     async def list_states(self, workspace_slug: str, project_id: str, board_id: str | None = None) -> list[dict]:
         *_, statuses_api = await self._ensure()
         try:
-            statuses = await statuses_api.get_statuses()
+            statuses = await self._call_with_retry(
+                "list_states",
+                lambda: statuses_api.get_statuses(
+                    _request_timeout=provider_timeout_seconds()
+                ),
+            )
+        except JiraHttpAPIError:
+            raise
         except Exception as exc:
             raise JiraHttpAPIError(self._sanitize(str(exc)), status_code=getattr(exc, "status", None)) from exc
         out = []
@@ -221,7 +328,15 @@ class JiraHttpProvider:
             logger.debug("Could not read current Jira status for %s", work_item_id, exc_info=True)
         # find transition
         try:
-            transitions = await issues_api.get_transitions(issue_id_or_key=work_item_id)
+            transitions = await self._call_with_retry(
+                "get_transitions",
+                lambda: issues_api.get_transitions(
+                    issue_id_or_key=work_item_id,
+                    _request_timeout=provider_timeout_seconds(),
+                ),
+            )
+        except JiraHttpAPIError:
+            raise
         except Exception as exc:
             raise JiraHttpAPIError(self._sanitize(str(exc)), status_code=getattr(exc, "status", None)) from exc
         trans_list = getattr(transitions, "transitions", None)
@@ -251,7 +366,15 @@ class JiraHttpProvider:
             )
             raise ValueError(f"No Jira transition matches '{target}' for issue {work_item_id}.")
         try:
-            await issues_api.do_transition(issue_id_or_key=work_item_id, issue_update_details=IssueUpdateDetails(transition={"id": str(transition_id)}))
+            await issues_api.do_transition(
+                issue_id_or_key=work_item_id,
+                issue_update_details=IssueUpdateDetails(
+                    transition={"id": str(transition_id)}
+                ),
+                _request_timeout=provider_timeout_seconds(),
+            )
+        except JiraHttpAPIError:
+            raise
         except Exception as exc:
             raise JiraHttpAPIError(self._sanitize(str(exc)), status_code=getattr(exc, "status", None)) from exc
         return await self.get_work_item(workspace_slug, project_id, work_item_id)

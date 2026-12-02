@@ -16,7 +16,7 @@ class _FakeIssuesApi:
     def __init__(self) -> None:
         self.transitioned: list[str] = []
 
-    async def get_transitions(self, issue_id_or_key: str):
+    async def get_transitions(self, issue_id_or_key: str, **kwargs):
         # The only transition goes to status id "99" (not the global status id
         # "3"), but its name is "In Progress" — matching the resolved status.
         return {
@@ -29,7 +29,7 @@ class _FakeIssuesApi:
             ]
         }
 
-    async def do_transition(self, issue_id_or_key: str, issue_update_details) -> None:
+    async def do_transition(self, issue_id_or_key: str, issue_update_details, **kwargs) -> None:
         transition = issue_update_details.transition
         transition_id = (
             transition.get("id") if isinstance(transition, dict) else transition.id
