@@ -14,6 +14,7 @@ from pm_gateway.adapters.jira import JiraProvider
 from pm_gateway.adapters.monday import MondayProvider
 from pm_gateway.adapters.plane import PlaneProvider
 from pm_gateway.adapters.planner import PlannerProvider
+from pm_gateway.adapters.salesforce import SalesforceProvider
 from pm_gateway.adapters.trello import TrelloProvider
 from pm_gateway.security import (
     validate_provider_base_url,
@@ -21,7 +22,20 @@ from pm_gateway.security import (
 )
 
 SUPPORTED_PROVIDERS = frozenset(
-    {"plane", "jira", "planner", "monday", "asana", "clickup", "trello", "basecamp", "celoxis", "github", "compliant"}
+    {
+        "plane",
+        "jira",
+        "planner",
+        "monday",
+        "asana",
+        "clickup",
+        "trello",
+        "basecamp",
+        "celoxis",
+        "github",
+        "salesforce",
+        "compliant",
+    }
 )
 
 
@@ -70,6 +84,7 @@ async def open_provider(
             "basecamp": BasecampProvider,
             "celoxis": CeloxisProvider,
             "github": GitHubProvider,
+            "salesforce": SalesforceProvider,
             "compliant": CompliantProvider,
         }[normalized]
     adapter = adapter_type(credential, validated_base_url)

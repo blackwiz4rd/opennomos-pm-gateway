@@ -19,7 +19,9 @@ from pm_gateway.adapters.factory import (
 )
 from pm_gateway.adapters.normalization import normalize_state_category
 from pm_gateway.adapters.serialization import (
+    as_attachment,
     as_board,
+    as_comment,
     as_container,
     as_iteration,
     as_work_item,
@@ -89,6 +91,7 @@ _PROVIDER_NAMES = {
     "basecamp": "Basecamp",
     "celoxis": "Celoxis",
     "github": "GitHub",
+    "salesforce": "Salesforce Service Cloud",
 }
 
 
@@ -136,7 +139,10 @@ def _features(provider: str) -> list[FeatureCapability]:
     supports_iterations = provider == "jira"
     # Asana's workflow states are project sections, so transitions move a task
     # between sections rather than through a board.
-    supports_transitions = provider in {"plane", "jira", "planner", "monday", "asana", "clickup", "trello", "basecamp", "github"}
+    supports_transitions = provider in {"plane", "jira", "planner", "monday", "asana", "clickup", "trello", "basecamp", "github", "salesforce"}
+    supports_comments = provider == "salesforce"
+    supports_attachments = provider == "salesforce"
+    supports_custom_fields = provider == "salesforce"
     features = [
         FeatureCapability(name="workspaces.list", supported=True, scope="workspace"),
         FeatureCapability(name="containers.list", supported=True, scope="workspace"),
@@ -147,10 +153,10 @@ def _features(provider: str) -> list[FeatureCapability]:
         FeatureCapability(name="boards.list", supported=supports_boards, scope="container"),
         FeatureCapability(name="board-scope.read", supported=supports_boards, scope="container"),
         FeatureCapability(name="iterations.list", supported=supports_iterations, scope="container"),
-        FeatureCapability(name="custom-fields.discovery", supported=False, scope="container"),
+        FeatureCapability(name="custom-fields.discovery", supported=supports_custom_fields, scope="container"),
         FeatureCapability(name="milestones.list", supported=False, scope="container"),
-        FeatureCapability(name="comments.read", supported=False, scope="work-item"),
-        FeatureCapability(name="attachments.read", supported=False, scope="work-item"),
+        FeatureCapability(name="comments.read", supported=supports_comments, scope="work-item"),
+        FeatureCapability(name="attachments.read", supported=supports_attachments, scope="work-item"),
         FeatureCapability(name="work-items.deleted-filter", supported=False, scope="container"),
         FeatureCapability(name="work-items.archived-filter", supported=False, scope="container"),
     ]
@@ -662,6 +668,24 @@ async def _dispatch(operation: str, params: dict[str, Any], provider: str, crede
                 container_id=container_id or raw.get("project_id") or "",
                 base_url=base_url,
             )
+
+        if operation == "list_work_item_comments":
+            comment_loader = getattr(adapter, "list_comments", None)
+            if comment_loader is None:
+                _unsupported("comments")
+            raw = await comment_loader(workspace_id, container_id, work_item_id)
+            values = [as_comment(value, provider) for value in raw]
+            page, next_cursor = _page(values, params.get("cursor"), params.get("limit"))
+            return CommentPage(items=page, next_cursor=next_cursor)
+
+        if operation == "list_work_item_attachments":
+            attachment_loader = getattr(adapter, "list_attachments", None)
+            if attachment_loader is None:
+                _unsupported("attachments")
+            raw = await attachment_loader(workspace_id, container_id, work_item_id)
+            values = [as_attachment(value, provider) for value in raw]
+            page, next_cursor = _page(values, params.get("cursor"), params.get("limit"))
+            return AttachmentPage(items=page, next_cursor=next_cursor)
 
         if operation in _UNSUPPORTED_OPERATIONS:
             _unsupported(operation.replace("_", " "))

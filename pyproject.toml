@@ -45,6 +45,8 @@ dependencies = [
     "plane-sdk>=0.2.13,<1.0.0",
     "pydantic>=2.0.0,<3.0.0",
     "pyadf>=0.5.0",
+    # Salesforce JWT bearer flow signs an RS256 assertion.
+    "pyjwt[crypto]>=2.8.0,<3.0.0",
 ]
 
 [project.optional-dependencies]
@@ -62,6 +64,8 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "PyYAML>=6.0",
     "setuptools-scm>=8.0",
+    # Reference client for the Salesforce parity test; not a runtime dependency.
+    "simple-salesforce>=1.12,<2",
     "twine>=5.0.0",
 ]
 

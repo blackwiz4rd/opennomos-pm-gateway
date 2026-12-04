@@ -41,6 +41,7 @@ class Provider(str, Enum):
     BASECAMP = "basecamp"
     CELOXIS = "celoxis"
     GITHUB = "github"
+    SALESFORCE = "salesforce"
     COMPLIANT = "compliant"
 
 

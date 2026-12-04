@@ -6,6 +6,8 @@ from pm_gateway.adapters.normalization import (
     build_work_item_url,
     normalize_state_category,
 )
+from pm_gateway.generated.models.attachment import Attachment
+from pm_gateway.generated.models.comment import Comment
 from pm_gateway.generated.models.container import Container
 from pm_gateway.generated.models.container_ref import ContainerRef
 from pm_gateway.generated.models.estimate_value import EstimateValue
@@ -68,6 +70,7 @@ def _description(value: Any) -> tuple[str | None, str | None]:
 def as_container(raw: dict[str, Any], provider: str) -> Container:
     identifier = str(raw.get("id", ""))
     kind = "plan" if provider == "planner" else "project"
+    kind = str(raw.get("kind") or kind)
     extensions: dict[str, Any] = {}
     if raw.get("identifier") is not None:
         extensions[f"{provider}:native"] = {"identifier": raw.get("identifier")}
@@ -77,6 +80,37 @@ def as_container(raw: dict[str, Any], provider: str) -> Container:
         name=str(raw.get("name") or identifier),
         url=raw.get("url"),
         extensions=extensions or None,
+    )
+
+
+def as_comment(raw: dict[str, Any], provider: str) -> Comment:
+    author = raw.get("author") if isinstance(raw.get("author"), dict) else {}
+    return Comment(
+        id=str(raw.get("id") or ""),
+        body=str(raw.get("body") or ""),
+        content_type=raw.get("content_type"),
+        author=PrincipalRef(
+            id=str(author["id"]) if author.get("id") is not None else None,
+            display_name=author.get("display_name"),
+        )
+        if author
+        else None,
+        created_at=raw.get("created_at"),
+        updated_at=raw.get("updated_at"),
+        source=SourceMetadata(provider=provider, resource_type="comment"),
+    )
+
+
+def as_attachment(raw: dict[str, Any], provider: str) -> Attachment:
+    size = raw.get("size_bytes")
+    return Attachment(
+        id=str(raw.get("id") or ""),
+        name=str(raw.get("name") or raw.get("id") or ""),
+        media_type=raw.get("media_type"),
+        size_bytes=int(size) if size is not None else None,
+        url=raw.get("url"),
+        created_at=raw.get("created_at"),
+        source=SourceMetadata(provider=provider, resource_type="attachment"),
     )
 
 
@@ -220,7 +254,11 @@ def as_work_item(
         "basecamp": "todo",
         "celoxis": "task",
         "github": "issue",
+        "salesforce": "case",
     }[provider]
+    if provider == "salesforce" and raw.get("item_type"):
+        # Salesforce maps several record families onto the contract.
+        resource_type = str(raw["item_type"])
     url_base = base_url
     if provider == "plane" and not url_base:
         url_base = "https://app.plane.so"

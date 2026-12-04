@@ -149,4 +149,6 @@ def build_work_item_url(base_url: str, project_id: str, work_item_id: str, provi
         return f"{base}/browse/{work_item_id}"
     if provider == "planner":
         return f"https://tasks.office.com/{project_id}/Home/Task/{work_item_id}"
+    if provider == "salesforce":
+        return f"{base}/lightning/r/Case/{work_item_id}/view"
     return None

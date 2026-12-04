@@ -146,6 +146,7 @@ the rest of the gateway and add no third-party dependency.
 | Zoho Projects | Not implemented | — | — | Not reported | [Yes — OAuth with a free Zoho account](https://www.zoho.com/projects/help/rest-api/get-tickets-api.html) | Task; preserve API generation/layout differences | No published OAS (Zoho ships OAS for CRM/Desk/WorkDrive, not Projects) |
 | GitHub Issues | Implemented | Direct API (`httpx`) | Pending | Not reported | [Yes — personal access token on GitHub Free](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) | Issue; pull-request semantics are an extension | Yes — [api.github.com.json](https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json) |
 | Celoxis | Implemented | Direct API (`httpx`) | Pending | Not reported | [Yes — access token](https://www.celoxis.com/docs/authorization) | Task; projects and tasks via Celoxis API v2 | No published OAS (account-specific property reference) |
+| Salesforce Service Cloud | Implemented | Direct API (`httpx`) | Pending | Not reported | [Yes — Developer Edition org; OAuth access token, client credentials, or JWT bearer](https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_oauth_jwt_flow.htm&type=5) | Case; case record types and queues are the containers. Knowledge articles, Messaging sessions and AgentWork are read-only work items | No official OpenAPI; per-org discovery via `/services/data/vXX.X/sobjects` and `describe` |
 | GitLab Issues | Not implemented | — | — | Not reported | [Yes — personal access token on GitLab Free](https://docs.gitlab.com/user/profile/personal_access_tokens/) | Issue / Work Item; model varies by GitLab version | Yes (URL TBD) — partial OpenAPI in `gitlab-org/gitlab`, path not resolvable unauthenticated |
 | Azure DevOps | Not implemented | — | — | Not reported | [Yes — PAT; Basic is free for the first five users](https://learn.microsoft.com/en-us/azure/devops/organizations/billing/buy-basic-access-add-users?view=azure-devops) | Product-roadmap target; not included in the 18-product field inventory | Yes (URL TBD) — `MicrosoftDocs/vsts-rest-api-specs` (repo not anonymously reachable) |
 | Compliant (any tool) | Implemented | Direct API passthrough (`httpx`) | — | — | Tool-defined bearer token | The tool implements the standard API itself; the gateway only re-routes | Yes — this package's own [`spec/pm-api-openapi-v0.1.yaml`](spec/pm-api-openapi-v0.1.yaml) |
@@ -176,6 +177,47 @@ accounts cannot create API tokens; and Microsoft Project has no single API to
 test until its product family is selected. For GitHub/GitLab issues, use the
 vendor's Issues API and a test repository/project; the listed vendors may
 classify those products under DevOps rather than PM.
+
+#### Salesforce Service Cloud
+
+Salesforce's console is a UI; the gateway talks to the org REST API. Set
+`base_url` to the org instance URL (`https://<org>.my.salesforce.com`). Three
+credential forms are accepted:
+
+| Credential | Flow | Notes |
+| --- | --- | --- |
+| `<access token>` | Bearer token | Caller refreshes the token. |
+| `client_credentials:<client_id>:<client_secret>` | OAuth 2.0 client credentials | External Client App with the flow enabled and a **Run As** user. The gateway exchanges the secret for a token. |
+| `jwt:<consumer_key>:<username>:<private_key>` | OAuth 2.0 JWT bearer | The private key is a PEM block or its base64 encoding (PEM cannot travel in an HTTP header). The assertion audience is derived from the instance host (production vs sandbox); override it with `PM_GATEWAY_SALESFORCE_JWT_AUDIENCE`. |
+
+The gateway performs the exchange only for the last two forms, caches the token
+for the lifetime of one request, and re-exchanges once if Salesforce answers
+`401`. Username-password, SOAP `login()` and IP-filtered flows are deliberately
+not supported: SOAP `login()` is absent from API v65+, and Salesforce retires the
+username-password flow for connected apps in February 2027. JWT private keys in
+`X-PM-Provider-Credential` are long-lived secrets, so keep the gateway behind a
+proxy that does not log that header.
+
+Containers select the record family (Salesforce has no project/board model):
+
+| Container ID | Work items | Notes |
+| --- | --- | --- |
+| `cases` (default) | Cases | Sorted by `LastModifiedDate` |
+| `case-record-type:<DeveloperName>` | Cases of one record type | Find names in `list_containers` |
+| `case-queue:<GroupId>` | Cases owned by one queue | Queues are `Group` records |
+| `knowledge:<Language>` | Published Knowledge article versions | Read-only |
+| `messaging` | Messaging sessions | Read-only; comments use the Conversation Entries API |
+| `agent-work` | Omni-Channel AgentWork records | Read-only |
+
+Cases map to work items directly: `CaseNumber` → `identifier`, `Subject` →
+`title`, `Status` → workflow state, `Priority` → priority, `Owner` → assignee,
+and `IsClosed` decides the `completed` category. Case comments and
+ContentDocumentLink files are exposed through the comments and attachments
+operations. Only case status transitions are supported; Knowledge, Messaging and
+AgentWork are read-only. Listings are fetched in full and capped by
+`PM_GATEWAY_SALESFORCE_MAX_ITEMS` (default 500) because the gateway contract
+paginates in memory; set the API version with
+`PM_GATEWAY_SALESFORCE_API_VERSION` (default `v64.0`).
 
 The 18 mapped products come from the
 [PM tools comparison](https://github.com/blackwiz4rd/opennomos/blob/main/docs/reference/pm-tools-comparison.md)
@@ -251,7 +293,8 @@ gateway bearer token, or make an HTTP request to the gateway.
 
 Create a `PMGateway` and pass the provider credentials on each `execute` call.
 Supported provider keys are `plane`, `jira`, `planner`, `monday`, `asana`,
-`clickup`, `trello`, `basecamp`, `github`, `celoxis`, and `compliant`. Jira and compliant providers require their site URL
+`clickup`, `trello`, `basecamp`, `github`, `celoxis`, `salesforce`, and
+`compliant`. Jira, Salesforce, and compliant providers require their site URL
 as `base_url`; Plane, Planner, monday.com, Asana, and ClickUp use their
 documented defaults unless an allowlisted URL is supplied. Jira supports two
 backend modes selected with `X-PM-Provider-Mode` (or the SDK `mode`
@@ -259,7 +302,8 @@ argument): `http-client` (default, generated OpenAPI client) and `sdk`
 (vendor `jira` client). `base_url` is
 security-sensitive because it decides where the provider credential is sent:
 HTTPS is required, known SaaS endpoints (Jira Cloud, Plane Cloud, Microsoft
-Graph, monday.com, Asana, and ClickUp) are trusted by default, and every other
+Graph, monday.com, Asana, ClickUp, and Salesforce instance hosts) are trusted by
+default, and every other
 host must be explicitly
 allowlisted with `PM_GATEWAY_ALLOWED_PROVIDER_HOSTS`. Planner is restricted to
 Microsoft Graph endpoints. Never pair a stored credential with an untrusted base
@@ -268,7 +312,8 @@ Credentials use the provider's expected format: Plane API token, Jira
 `email:api-token`, Planner `tenant_id:client_id:client_secret`, monday.com
 personal API token, Asana personal access token, ClickUp personal API token,
 Trello API key + user token, Basecamp OAuth token, GitHub personal access token,
-Celoxis access token, or, for a
+Celoxis access token, Salesforce OAuth access token (or its
+`client_credentials:`/`jwt:` forms), or, for a
 compliant provider, the bearer token accepted by the remote service. Keep
 credentials in a secret store or environment variables, not in source control.
 

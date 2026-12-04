@@ -28,6 +28,11 @@ _PROVIDERS = {
     "trello": {"prefix": "TRELLO_", "slug": "trello", "title": "Trello"},
     "github": {"prefix": "GITHUB_", "slug": "github", "title": "GitHub"},
     "clickup": {"prefix": "CLICKUP_", "slug": "clickup", "title": "ClickUp"},
+    "salesforce": {
+        "prefix": "SALESFORCE_",
+        "slug": "salesforce",
+        "title": "Salesforce Service Cloud",
+    },
 }
 
 
@@ -45,6 +50,8 @@ def _provider_prefix() -> str:
         return _PROVIDERS["clickup"]["prefix"]
     if os.getenv("ASANA_LIVE", "").strip() and not os.getenv("MONDAY_LIVE", "").strip():
         return _PROVIDERS["asana"]["prefix"]
+    if os.getenv("SALESFORCE_LIVE", "").strip() and not os.getenv("MONDAY_LIVE", "").strip():
+        return _PROVIDERS["salesforce"]["prefix"]
     return _PROVIDERS["monday"]["prefix"]
 
 

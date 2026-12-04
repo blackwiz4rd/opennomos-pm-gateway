@@ -41,10 +41,12 @@ _DEFAULT_ALLOWED_HOSTS = {
     "basecamp": ("3.basecampapi.com", "basecampapi.com"),
     "celoxis": ("*.celoxis.com",),
     "github": ("api.github.com",),
+    "salesforce": ("*.my.salesforce.com", "*.cloudforce.com"),
     "compliant": (),
 }
 
 _NATIVE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_SALESFORCE_CONTAINER_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _DNS_TIMEOUT_SECONDS = 5.0
 
 
@@ -125,6 +127,11 @@ def validate_provider_base_url(provider: str, base_url: str | None) -> str | Non
     if base_url is None or not base_url.strip():
         if provider == "jira":
             raise ValueError("X-PM-Provider-Base-Url is required for Jira.")
+        if provider == "salesforce":
+            raise ValueError(
+                "X-PM-Provider-Base-Url is required for Salesforce: use the org "
+                "instance URL, for example https://acme.my.salesforce.com."
+            )
         if provider == "compliant":
             raise ValueError("X-PM-Provider-Base-Url is required for compliant providers.")
         return None
@@ -242,8 +249,20 @@ def validate_native_identifiers(provider: str, params: Mapping[str, Any]) -> Non
         "boardId",
     ):
         value = params.get(field)
-        if value is not None:
-            validate_native_id(value, field)
+        if value is None:
+            continue
+        if provider == "salesforce" and field in {"containerId", "container_id"}:
+            # Salesforce containers are kind-qualified, e.g.
+            # case-record-type:Support or knowledge:en_US.
+            text = str(value)
+            if not _SALESFORCE_CONTAINER_RE.fullmatch(text):
+                raise ValueError(
+                    f"{field} must be a Salesforce container such as "
+                    "cases, case-record-type:<DeveloperName>, case-queue:<Id>, "
+                    "knowledge:<Language>, messaging, or agent-work."
+                )
+            continue
+        validate_native_id(value, field)
 
     iteration_ids = params.get("iteration_ids", params.get("iterationIds"))
     if iteration_ids is not None:

@@ -6,6 +6,23 @@ versioned separately in the OpenAPI document.
 
 ## [Unreleased]
 
+### Added
+
+- Salesforce Service Cloud provider adapter (`Provider.SALESFORCE` /
+  `X-PM-Provider: salesforce`). Uses the org REST API with a `base_url` set to
+  the instance URL. Cases map to work items, case record types and queues are the
+  containers, case statuses are the workflow states, and comments/attachments
+  come from `CaseComment` and `ContentDocumentLink`. Knowledge article versions,
+  Messaging sessions and AgentWork records are exposed as read-only work items.
+  The adapter is hand-written against the documented REST API and is
+  cross-validated in tests against the `simple-salesforce` reference client.
+- Salesforce authentication supports three credential forms: a caller-supplied
+  OAuth access token, OAuth 2.0 client credentials
+  (`client_credentials:<client_id>:<client_secret>`), and OAuth 2.0 JWT bearer
+  (`jwt:<consumer_key>:<username>:<private_key>`). Exchanged tokens are cached
+  per request and re-acquired once on `401`. Requires `pyjwt[crypto]` for the
+  JWT assertion.
+
 ## [0.1.0a5] - 2026-11-24
 
 ### Changed
