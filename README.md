@@ -147,6 +147,7 @@ the rest of the gateway and add no third-party dependency.
 | GitHub Issues | Implemented | Direct API (`httpx`) | Pending | Not reported | [Yes — personal access token on GitHub Free](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) | Issue; pull-request semantics are an extension | Yes — [api.github.com.json](https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json) |
 | Celoxis | Implemented | Direct API (`httpx`) | Pending | Not reported | [Yes — access token](https://www.celoxis.com/docs/authorization) | Task; projects and tasks via Celoxis API v2 | No published OAS (account-specific property reference) |
 | Salesforce Service Cloud | Implemented | Direct API (`httpx`) | Pending | Not reported | [Yes — Developer Edition org; OAuth access token, client credentials, or JWT bearer](https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_oauth_jwt_flow.htm&type=5) | Case; case record types and queues are the containers. Knowledge articles, Messaging sessions and AgentWork are read-only work items | No official OpenAPI; per-org discovery via `/services/data/vXX.X/sobjects` and `describe` |
+| ManageEngine ServiceDesk Plus Cloud | Implemented | Direct API (`httpx`) | **No** | Not reported | OAuth 2.0 (Zoho OAuth refresh token or access token) | Request (ticket); a single `requests` container; site, department, category, urgency, and impact preserved as custom fields | No published OpenAPI; documented REST API v3 at `/app/<portal>/api/v3` |
 | GitLab Issues | Not implemented | — | — | Not reported | [Yes — personal access token on GitLab Free](https://docs.gitlab.com/user/profile/personal_access_tokens/) | Issue / Work Item; model varies by GitLab version | Yes (URL TBD) — partial OpenAPI in `gitlab-org/gitlab`, path not resolvable unauthenticated |
 | Azure DevOps | Not implemented | — | — | Not reported | [Yes — PAT; Basic is free for the first five users](https://learn.microsoft.com/en-us/azure/devops/organizations/billing/buy-basic-access-add-users?view=azure-devops) | Product-roadmap target; not included in the 18-product field inventory | Yes (URL TBD) — `MicrosoftDocs/vsts-rest-api-specs` (repo not anonymously reachable) |
 | Compliant (any tool) | Implemented | Direct API passthrough (`httpx`) | — | — | Tool-defined bearer token | The tool implements the standard API itself; the gateway only re-routes | Yes — this package's own [`spec/pm-api-openapi-v0.1.yaml`](spec/pm-api-openapi-v0.1.yaml) |
@@ -218,6 +219,34 @@ AgentWork are read-only. Listings are fetched in full and capped by
 `PM_GATEWAY_SALESFORCE_MAX_ITEMS` (default 500) because the gateway contract
 paginates in memory; set the API version with
 `PM_GATEWAY_SALESFORCE_API_VERSION` (default `v64.0`).
+
+#### ManageEngine ServiceDesk Plus Cloud
+
+ServiceDesk Plus Cloud exposes a REST API v3 scoped to a service domain and
+portal: `https://<service-domain>/app/<portal>/api/v3` (the default portal is
+`itdesk`). Set `base_url` to the service domain or portal URL; the adapter fills
+in `/app/<portal>/api/v3` when needed. Credentials use Zoho OAuth 2.0:
+
+| Credential | Notes |
+| --- | --- |
+| `<access token>` | Short-lived Zoho OAuth access token; the caller refreshes it. |
+| `zoho:<client_id>:<client_secret>:<refresh_token>` | The gateway exchanges the refresh token at `https://accounts.zoho.com/oauth/v2/token`. |
+| JSON object | `{"client_id": "...", "client_secret": "...", "refresh_token": "...", "region": "eu", "portal": "itdesk"}`. Optional `access_token` and `accounts_url` are also accepted. `region` selects the regional service and Zoho accounts hosts (`com`, `eu`, `in`, `au`, `cn`, `jp`). |
+
+The gateway caches the access token for the lifetime of one request and
+re-exchanges once if the API answers `401`. Work items are requests: `subject`
+→ title, `status` → workflow state, `priority` → priority, `requester` →
+creator, `technician` → assignee, `department` → team, category/subcategory →
+components, and `site`, `group`, `urgency`, `impact`, request type, and
+service category are kept in `custom_fields`. Comments map to request notes and
+attachments to the request's attachment list. Status transitions update the
+request status by ID or name; create and update also accept optional subject,
+description, priority, due date, requester, and categorization fields.
+ServiceDesk Plus does not publish a statuses endpoint, so workflow states are
+derived from recent requests (falling back to standard portal statuses).
+Read-only sync is the primary supported path; writes and live API behavior are
+authored against the published documentation and have **not** been validated
+against a live portal.
 
 The 18 mapped products come from the
 [PM tools comparison](https://github.com/blackwiz4rd/opennomos/blob/main/docs/reference/pm-tools-comparison.md)
@@ -293,7 +322,8 @@ gateway bearer token, or make an HTTP request to the gateway.
 
 Create a `PMGateway` and pass the provider credentials on each `execute` call.
 Supported provider keys are `plane`, `jira`, `planner`, `monday`, `asana`,
-`clickup`, `trello`, `basecamp`, `github`, `celoxis`, `salesforce`, and
+`clickup`, `trello`, `basecamp`, `github`, `celoxis`, `salesforce`,
+`servicedeskplus`, and
 `compliant`. Jira, Salesforce, and compliant providers require their site URL
 as `base_url`; Plane, Planner, monday.com, Asana, and ClickUp use their
 documented defaults unless an allowlisted URL is supplied. Jira supports two
@@ -302,7 +332,8 @@ argument): `http-client` (default, generated OpenAPI client) and `sdk`
 (vendor `jira` client). `base_url` is
 security-sensitive because it decides where the provider credential is sent:
 HTTPS is required, known SaaS endpoints (Jira Cloud, Plane Cloud, Microsoft
-Graph, monday.com, Asana, ClickUp, and Salesforce instance hosts) are trusted by
+Graph, monday.com, Asana, ClickUp, Salesforce instance hosts, and ServiceDesk
+Plus Cloud regional hosts) are trusted by
 default, and every other
 host must be explicitly
 allowlisted with `PM_GATEWAY_ALLOWED_PROVIDER_HOSTS`. Planner is restricted to
@@ -313,7 +344,8 @@ Credentials use the provider's expected format: Plane API token, Jira
 personal API token, Asana personal access token, ClickUp personal API token,
 Trello API key + user token, Basecamp OAuth token, GitHub personal access token,
 Celoxis access token, Salesforce OAuth access token (or its
-`client_credentials:`/`jwt:` forms), or, for a
+`client_credentials:`/`jwt:` forms), ServiceDesk Plus Cloud Zoho OAuth
+credential, or, for a
 compliant provider, the bearer token accepted by the remote service. Keep
 credentials in a secret store or environment variables, not in source control.
 

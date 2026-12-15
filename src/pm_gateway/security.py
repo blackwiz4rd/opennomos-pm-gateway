@@ -42,6 +42,14 @@ _DEFAULT_ALLOWED_HOSTS = {
     "celoxis": ("*.celoxis.com",),
     "github": ("api.github.com",),
     "salesforce": ("*.my.salesforce.com", "*.cloudforce.com"),
+    "servicedeskplus": (
+        "sdpondemand.manageengine.com",
+        "sdpondemand.manageengine.eu",
+        "sdpondemand.manageengine.in",
+        "sdpondemand.manageengine.com.au",
+        "sdpondemand.manageengine.cn",
+        "sdpondemand.manageengine.jp",
+    ),
     "compliant": (),
 }
 

@@ -255,6 +255,7 @@ def as_work_item(
         "celoxis": "task",
         "github": "issue",
         "salesforce": "case",
+        "servicedeskplus": "request",
     }[provider]
     if provider == "salesforce" and raw.get("item_type"):
         # Salesforce maps several record families onto the contract.

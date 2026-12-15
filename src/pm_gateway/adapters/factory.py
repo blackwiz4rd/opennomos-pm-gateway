@@ -15,6 +15,7 @@ from pm_gateway.adapters.monday import MondayProvider
 from pm_gateway.adapters.plane import PlaneProvider
 from pm_gateway.adapters.planner import PlannerProvider
 from pm_gateway.adapters.salesforce import SalesforceProvider
+from pm_gateway.adapters.servicedeskplus import ServiceDeskPlusProvider
 from pm_gateway.adapters.trello import TrelloProvider
 from pm_gateway.security import (
     validate_provider_base_url,
@@ -34,6 +35,7 @@ SUPPORTED_PROVIDERS = frozenset(
         "celoxis",
         "github",
         "salesforce",
+        "servicedeskplus",
         "compliant",
     }
 )
@@ -85,6 +87,7 @@ async def open_provider(
             "celoxis": CeloxisProvider,
             "github": GitHubProvider,
             "salesforce": SalesforceProvider,
+            "servicedeskplus": ServiceDeskPlusProvider,
             "compliant": CompliantProvider,
         }[normalized]
     adapter = adapter_type(credential, validated_base_url)

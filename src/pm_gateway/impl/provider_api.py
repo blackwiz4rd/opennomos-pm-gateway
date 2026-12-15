@@ -92,6 +92,7 @@ _PROVIDER_NAMES = {
     "celoxis": "Celoxis",
     "github": "GitHub",
     "salesforce": "Salesforce Service Cloud",
+    "servicedeskplus": "ManageEngine ServiceDesk Plus Cloud",
 }
 
 
@@ -139,10 +140,10 @@ def _features(provider: str) -> list[FeatureCapability]:
     supports_iterations = provider == "jira"
     # Asana's workflow states are project sections, so transitions move a task
     # between sections rather than through a board.
-    supports_transitions = provider in {"plane", "jira", "planner", "monday", "asana", "clickup", "trello", "basecamp", "github", "salesforce"}
-    supports_comments = provider == "salesforce"
-    supports_attachments = provider == "salesforce"
-    supports_custom_fields = provider == "salesforce"
+    supports_transitions = provider in {"plane", "jira", "planner", "monday", "asana", "clickup", "trello", "basecamp", "github", "salesforce", "servicedeskplus"}
+    supports_comments = provider in {"salesforce", "servicedeskplus"}
+    supports_attachments = provider in {"salesforce", "servicedeskplus"}
+    supports_custom_fields = provider in {"salesforce", "servicedeskplus"}
     features = [
         FeatureCapability(name="workspaces.list", supported=True, scope="workspace"),
         FeatureCapability(name="containers.list", supported=True, scope="workspace"),
