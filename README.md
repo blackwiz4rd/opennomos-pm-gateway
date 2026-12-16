@@ -625,7 +625,7 @@ those generated files by hand.** Implementations belong under
 Run these commands from the package root. In the OpenNomos monorepo, prefix them
 with `pm-gateway/`.
 
-The script requires OpenAPI Generator CLI `7.24.0` and Java. Override the
+The script requires OpenAPI Generator CLI `7.26.0` and Java. Override the
 specification or generated output directory with `--spec` and `--package-dir`,
 or pin a different installed CLI version with `OPENAPI_GENERATOR_VERSION`.
 

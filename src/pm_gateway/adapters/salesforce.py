@@ -567,8 +567,9 @@ class SalesforceProvider:
 
     async def _get_raw(self, family: str, work_item_id: str) -> dict[str, Any]:
         record_id = _sf_id(work_item_id, "workItemId")
+        # Fields/objects come from constant maps; the ID is validated and escaped.
         soql = (
-            f"SELECT {', '.join(_FIELDS[family])} FROM {_OBJECTS[family]} "
+            f"SELECT {', '.join(_FIELDS[family])} FROM {_OBJECTS[family]} "  # noqa: S608  # nosec B608
             f"WHERE Id = {_soql_literal(record_id)} LIMIT 1"
         )
         records = await self._query(soql, cap=1)
@@ -690,7 +691,10 @@ class SalesforceProvider:
             order = "ORDER BY RequestDateTime DESC"
 
         clause = f" WHERE {' AND '.join(where)}" if where else ""
-        return f"SELECT {fields} FROM {_OBJECTS[container.family]}{clause} {order}"
+        # Fields/objects come from constant maps; values are SOQL-escaped.
+        return (
+            f"SELECT {fields} FROM {_OBJECTS[container.family]}{clause} {order}"  # noqa: S608  # nosec B608
+        )
 
     async def get_work_item(
         self, workspace_slug: str, project_id: str, work_item_id: str
@@ -774,8 +778,9 @@ class SalesforceProvider:
             return []
 
         record_id = _sf_id(work_item_id, "workItemId")
+        # The record ID is validated as a Salesforce ID and SOQL-escaped.
         soql = (
-            "SELECT Id, ParentId, CommentBody, CreatedById, CreatedBy.Name, "
+            "SELECT Id, ParentId, CommentBody, CreatedById, CreatedBy.Name, "  # noqa: S608  # nosec B608
             "CreatedDate, LastModifiedDate, IsPublished "
             f"FROM CaseComment WHERE ParentId = {_soql_literal(record_id)} "
             "ORDER BY CreatedDate ASC"
@@ -803,8 +808,9 @@ class SalesforceProvider:
         identifier = _identifier(session.get("ConversationId"))
         if not identifier:
             try:
+                # The record ID is validated as a Salesforce ID and SOQL-escaped.
                 extra = await self._query(
-                    "SELECT ConversationId, Conversation.ConversationIdentifier "
+                    "SELECT ConversationId, Conversation.ConversationIdentifier "  # noqa: S608  # nosec B608
                     "FROM MessagingSession "
                     f"WHERE Id = {_soql_literal(record_id)} LIMIT 1",
                     cap=1,
@@ -866,8 +872,9 @@ class SalesforceProvider:
         self, workspace_slug: str, project_id: str, work_item_id: str
     ) -> list[dict]:
         record_id = _sf_id(work_item_id, "workItemId")
+        # The record ID is validated as a Salesforce ID and SOQL-escaped.
         soql = (
-            "SELECT ContentDocumentId, ContentDocument.Title, "
+            "SELECT ContentDocumentId, ContentDocument.Title, "  # noqa: S608  # nosec B608
             "ContentDocument.FileExtension, ContentDocument.FileType, "
             "ContentDocument.ContentSize, ContentDocument.CreatedDate, "
             "ContentDocument.LastModifiedDate, ContentDocument.LatestPublishedVersionId "

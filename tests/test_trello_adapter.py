@@ -137,6 +137,30 @@ def test_base_url_is_normalized() -> None:
     assert provider._base_url == "https://trello-proxy.example/1"
 
 
+def test_requests_include_api_key_and_token_query_params() -> None:
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json=[])
+
+    async def run() -> None:
+        provider = TrelloProvider(
+            CREDENTIAL,
+            "https://api.trello.com/1",
+            transport=httpx.MockTransport(handler),
+        )
+        try:
+            await provider.list_projects("me")
+        finally:
+            await provider.invalidate()
+
+    _run(run())
+    assert seen == [
+        "https://api.trello.com/1/members/me/boards?filter=open&key=key&token=token"
+    ]
+
+
 def test_invalidate_clears_client() -> None:
     provider = _provider()
     _run(provider.invalidate())

@@ -52,9 +52,9 @@ for entry in "${PROVIDERS[@]}"; do
     fi
 
     filtered="${TEMP_ROOT}/${name}-filtered.json"
-    python3 - "$spec_path" "$filtered" "$filters" <<'PYEOF'
+    python3 - "$spec_path" "$filtered" "$filters" "$name" <<'PYEOF'
 import json, sys
-src, dst, filters = sys.argv[1], sys.argv[2], sys.argv[3]
+src, dst, filters, provider = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 if src.endswith(('.yaml', '.yml')):
     import yaml
     with open(src) as f:
@@ -81,6 +81,16 @@ for path, ops in spec.get('paths', {}).items():
     if entry:
         out_paths[path] = entry
 spec['paths'] = out_paths
+
+# Trello's upstream document only lists OAuth2 on its operations, but the
+# adapter authenticates with the API key and token query parameters (a key:token
+# credential). Include both API key security schemes so the generated client
+# sends `key` and `token` on every request.
+if provider == "trello":
+    for path_item in spec.get("paths", {}).values():
+        for method, operation in path_item.items():
+            if method.lower() in {"get", "put", "post", "patch", "delete"} and isinstance(operation, dict):
+                operation["security"] = [{"APIKey": [], "APIToken": []}]
 
 def sanitize(obj):
     if isinstance(obj, dict):

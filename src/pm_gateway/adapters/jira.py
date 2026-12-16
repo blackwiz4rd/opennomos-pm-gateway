@@ -719,8 +719,11 @@ class JiraProvider:
                 )
                 if match is not None:
                     status_names.add(str(match["name"]).casefold())
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug(
+                    "Ignored exception while resolving Jira status names: %s",
+                    type(exc).__name__,
+                )
             needles = {str(target).casefold()} | status_names
             # Already in the target state: Jira offers no transition to it, so
             # treat this as a no-op instead of raising (e.g. after a restart of
@@ -736,8 +739,11 @@ class JiraProvider:
                     current_name and current_name in needles
                 ):
                     return current_dict
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug(
+                    "Ignored exception while checking Jira issue state: %s",
+                    type(exc).__name__,
+                )
             await asyncio.to_thread(
                 self._transition, client, work_item_id, str(target), status_names
             )

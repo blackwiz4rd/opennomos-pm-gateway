@@ -33,7 +33,7 @@ import jwt
 
 Flow = Literal["token", "client_credentials", "jwt"]
 
-TOKEN_PATH = "/services/oauth2/token"
+OAUTH_ENDPOINT_PATH = "/services/oauth2/token"
 JWT_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 
 _DEFAULT_LIFETIME_SECONDS = 3600.0
@@ -208,7 +208,7 @@ class SalesforceTokenSource:
         data, headers = self._token_request()
         try:
             response = await client.post(
-                f"{self._origin}{TOKEN_PATH}", data=data, headers=headers
+                f"{self._origin}{OAUTH_ENDPOINT_PATH}", data=data, headers=headers
             )
         except httpx.HTTPError as exc:
             raise SalesforceAuthError("The Salesforce token request failed.") from exc

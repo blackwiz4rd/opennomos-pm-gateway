@@ -350,18 +350,18 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Install OpenAPI Generator 7.24.0
+      - name: Install OpenAPI Generator 7.26.0
         run: |
           JAR="$RUNNER_TEMP/openapi-generator-cli.jar"
           curl -fsSL -o "$JAR" \
-            https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/7.24.0/openapi-generator-cli-7.24.0.jar
-          echo "4b83ccc6fd43056c8c631cd0195e5100bd0550912502527bab09ac76152dab0c  $JAR" | sha256sum -c -
+            https://repo1.maven.org/maven2/org/openapitools/openapi-generator-cli/7.26.0/openapi-generator-cli-7.26.0.jar
+          echo "1760050094997b9cc790cc1350be095f15da8c08a996b184d3eadc4ccda5e35e  $JAR" | sha256sum -c -
           printf '#!/usr/bin/env sh\nexec java -jar "%s" "$@"\n' "$JAR" > "$RUNNER_TEMP/openapi-generator-cli"
           chmod +x "$RUNNER_TEMP/openapi-generator-cli"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Check generated code
         env:
-          OPENAPI_GENERATOR_VERSION: "7.24.0"
+          OPENAPI_GENERATOR_VERSION: "7.26.0"
         run: ./scripts/generate-server.sh --check
 
   version:

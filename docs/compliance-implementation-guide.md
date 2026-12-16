@@ -326,7 +326,7 @@ schema, or a hand-written spec), export or convert it to OpenAPI 3.1 first, then
 generate the server. Do not generate from a lossy re-description of the
 gateway's model; use `spec/pm-api-openapi-v0.1.yaml` as the source.
 
-Use the same generator version as the gateway (`7.24.0`) to avoid model drift.
+Use the same generator version as the gateway (`7.26.0`) to avoid model drift.
 Install Java and the OpenAPI Generator CLI, then:
 
 ```bash
@@ -349,7 +349,7 @@ Other server generators:
 | TypeScript clients | `typescript-fetch` |
 | Python clients | `python` |
 
-If you use the npm wrapper, pin the generator version it downloads to `7.24.0`
+If you use the npm wrapper, pin the generator version it downloads to `7.26.0`
 as well; the wrapper's own version is not the generator version.
 
 ### 7.2 What to keep and what to replace
@@ -1134,7 +1134,7 @@ Work in this order. Do not skip the conformance run at the end.
 1. Read `spec/pm-api-openapi-v0.1.yaml` and this guide.
 2. Decide which optional operations you will support. Record the decision in a
    capability table before coding.
-3. Generate models/server stubs with generator `7.24.0`.
+3. Generate models/server stubs with generator `7.26.0`.
 4. Mount the service at `/pm/v1`.
 5. Add JSON error handling and request IDs.
 

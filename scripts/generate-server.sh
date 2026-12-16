@@ -7,7 +7,7 @@ PACKAGE_DIR="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 SPEC_PATH="${PACKAGE_DIR}/spec/pm-api-openapi-v0.1.yaml"
 OUTPUT_GENERATED_DIR="${PACKAGE_DIR}/src/pm_gateway/generated"
 GENERATOR_CLI="${OPENAPI_GENERATOR_CLI:-openapi-generator-cli}"
-GENERATOR_VERSION="${OPENAPI_GENERATOR_VERSION:-7.24.0}"
+GENERATOR_VERSION="${OPENAPI_GENERATOR_VERSION:-7.26.0}"
 CHECK_ONLY=0
 
 usage() {
@@ -22,7 +22,7 @@ outputs without modifying the package.
 
 Environment:
   OPENAPI_GENERATOR_CLI       CLI executable (default: openapi-generator-cli)
-  OPENAPI_GENERATOR_VERSION   Required CLI version (default: 7.24.0)
+  OPENAPI_GENERATOR_VERSION   Required CLI version (default: 7.26.0)
   PACKAGE_VERSION             Package version (default: setuptools-scm)
 EOF
 }
